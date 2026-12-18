@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EV電費 → ガソリン車燃費 換算</title>
+<meta name="description" content="電気代(1kWhあたり、または急速充電の時間課金)・ガソリン代・EVの電費から、同じ走行コストになるガソリン車の燃費(km/L)を計算します。">
+<meta name="theme-color" content="#0f766e">
+<style>
+  :root {
+    --bg: #f4f7f6; --card: #ffffff; --text: #1f2933; --sub: #5f6b76;
+    --line: #dde3e1; --accent: #0f766e; --accent-soft: #e0f2ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111816; --card: #1a2321; --text: #e8eeec; --sub: #9aa8a4;
+      --line: #2c3936; --accent: #2dd4bf; --accent-soft: #163b36;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    line-height: 1.6; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.25rem; margin: 8px 0 16px; text-align: center; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: .9rem; font-weight: 600; margin: 14px 0 4px; }
+  .first { margin-top: 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  input, select {
+    font-size: 1.3rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--bg); color: var(--text); width: 100%; min-width: 0;
+  }
+  select { width: auto; flex: none; font-size: 1rem; }
+  .unit { color: var(--sub); white-space: nowrap; min-width: 4.5em; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 4px 0 2px; }
+  .seg button {
+    flex: 1; min-height: 42px; border: none; background: var(--bg); color: var(--text);
+    font-size: .88rem; cursor: pointer;
+  }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .sub { border-left: 3px solid var(--accent-soft); padding-left: 10px; margin-top: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    border-radius: 999px; padding: 4px 10px; font-size: .78rem; cursor: pointer;
+  }
+  .two { display: flex; gap: 8px; }
+  .two > div { flex: 1; min-width: 0; }
+  .calcd { background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; margin-top: 12px; font-size: .9rem; }
+  .calcd b { font-size: 1.1rem; color: var(--accent); }
+  .hint { color: var(--sub); font-size: .76rem; margin-top: 4px; }
+  .result { background: var(--accent-soft); border-color: transparent; text-align: center; }
+  .result .label { font-size: .9rem; color: var(--sub); }
+  .big { font-size: 3rem; font-weight: 800; color: var(--accent); line-height: 1.2; }
+  .big small { font-size: 1.2rem; font-weight: 600; }
+  .perkm { font-size: .85rem; color: var(--sub); margin-top: 6px; }
+  .note { font-size: .78rem; color: var(--sub); text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>⚡ EV電費 → ⛽ 燃費 換算</h1>
+
+  <section class="card">
+    <label class="first">電気代</label>
+    <div class="seg" id="modeSeg">
+      <button data-mode="kwh">1kWhあたりの料金</button>
+      <button data-mode="time">時間課金(1分いくら)</button>
+    </div>
+
+    <div id="kwhBox">
+      <div class="row" style="margin-top:8px">
+        <input id="elec" type="number" inputmode="decimal" step="0.1" min="0" value="31" aria-label="1kWhあたりの電気代">
+        <span class="unit">円/kWh</span>
+      </div>
+    </div>
+
+    <div id="timeBox" class="sub">
+      <div class="two">
+        <div>
+          <label class="first" for="perMin">1分の料金</label>
+          <div class="row"><input id="perMin" type="number" inputmode="decimal" step="0.1" min="0" value="77"><span class="unit" style="min-width:auto">円/分</span></div>
+        </div>
+        <div>
+          <label class="first" for="minutes">充電した時間</label>
+          <div class="row"><input id="minutes" type="number" inputmode="decimal" step="1" min="0" value="30"><span class="unit" style="min-width:auto">分</span></div>
+        </div>
+      </div>
+      <div class="chips">
+        <button class="chip" data-permin="77">高速 50kW以下 77円</button>
+        <button class="chip" data-permin="99">高速 〜100kW 99円</button>
+        <button class="chip" data-permin="121">高速 100kW超 121円</button>
+        <button class="chip" data-permin="27.5">eMPカード 27.5円</button>
+      </div>
+
+      <label>入った電力量</label>
+      <div class="seg" id="bySeg">
+        <button data-by="soc">電池の%から</button>
+        <button data-by="kwh">kWhで入れる</button>
+      </div>
+      <div id="socBox">
+        <label for="cap">電池の容量</label>
+        <div class="row"><input id="cap" type="number" inputmode="decimal" step="0.1" min="0" value="40"><span class="unit">kWh</span></div>
+        <div class="two">
+          <div>
+            <label for="socBefore">充電前</label>
+            <div class="row"><input id="socBefore" type="number" inputmode="decimal" step="1" min="0" max="100" value="30"><span class="unit" style="min-width:auto">%</span></div>
+          </div>
+          <div>
+            <label for="socAfter">充電後</label>
+            <div class="row"><input id="socAfter" type="number" inputmode="decimal" step="1" min="0" max="100" value="80"><span class="unit" style="min-width:auto">%</span></div>
+          </div>
+        </div>
+      </div>
+      <div id="chargedBox">
+        <div class="row" style="margin-top:8px"><input id="charged" type="number" inputmode="decimal" step="0.1" min="0" value="20" aria-label="入った電力量"><span class="unit">kWh</span></div>
+        <div class="hint">充電器の画面や車のアプリに出た値を入れます。</div>
+      </div>
+
+      <div class="calcd" id="timeOut">–</div>
+    </div>
+
+    <label for="gas">ガソリン代(1Lあたり)</label>
+    <div class="row">
+      <input id="gas" type="number" inputmode="decimal" step="0.1" min="0" value="158">
+      <span class="unit">円/L</span>
+    </div>
+
+    <label for="eff">EVの電費</label>
+    <div class="row">
+      <input id="eff" type="number" inputmode="decimal" step="0.1" min="0" value="6.5">
+      <select id="effUnit" aria-label="電費の単位">
+        <option value="kmkwh">km/kWh</option>
+        <option value="whkm">Wh/km</option>
+        <option value="kwh100">kWh/100km</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="card result" aria-live="polite">
+    <div class="label">ガソリン車の燃費に換算すると</div>
+    <div class="big"><span id="out">–</span> <small>km/L</small></div>
+    <div class="perkm" id="perkm"></div>
+  </section>
+
+  <p class="note">換算燃費 = ガソリン代 ÷ 電気代(円/kWh) × 電費(km/kWh)<br>
+  時間課金の電気代 = 1分の料金 × 時間 ÷ 入った電力量<br>
+  入った電力量 ≒ 電池の容量 × (充電後% − 充電前%)<br>
+  入力した値はこの端末のブラウザにだけ保存されます。</p>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var KEY = "ev-fuel-converter-v2";
+  var ids = ["elec", "gas", "eff", "effUnit", "perMin", "minutes", "cap", "socBefore", "socAfter", "charged"];
+  var el = {};
+  ids.concat(["out", "perkm", "timeOut", "kwhBox", "timeBox", "socBox", "chargedBox", "modeSeg", "bySeg"])
+    .forEach(function (id) { el[id] = document.getElementById(id); });
+  var state = { mode: "kwh", by: "soc" };
+
+  function num(id) { var v = parseFloat(el[id].value); return isFinite(v) ? v : NaN; }
+  // 電費の単位: km/kWh・Wh/km・kWh/100km
+  function toKmk(v, u) { return u === "whkm" ? 1000 / v : u === "kwh100" ? 100 / v : v; }
+  function fromKmk(k, u) {
+    if (u === "whkm") return Math.round(1000 / k);
+    if (u === "kwh100") return Math.round(1000 / k) / 10;
+    return Math.round(k * 100) / 100;
+  }
+  function fmt(v, d) { return v.toLocaleString("ja-JP", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+
+  // 時間課金から 1kWhあたりの電気代を出す
+  function timeCalc() {
+    var cost = num("perMin") * num("minutes");
+    var kwhIn = state.by === "soc"
+      ? num("cap") * (num("socAfter") - num("socBefore")) / 100
+      : num("charged");
+    return { cost: cost, kwhIn: kwhIn, price: (cost > 0 && kwhIn > 0) ? cost / kwhIn : NaN };
+  }
+
+  function render() {
+    el.kwhBox.hidden = state.mode !== "kwh";
+    el.timeBox.hidden = state.mode !== "time";
+    el.socBox.hidden = state.by !== "soc";
+    el.chargedBox.hidden = state.by !== "kwh";
+    [].forEach.call(el.modeSeg.children, function (b) { b.classList.toggle("on", b.dataset.mode === state.mode); });
+    [].forEach.call(el.bySeg.children, function (b) { b.classList.toggle("on", b.dataset.by === state.by); });
+  }
+
+  function calc() {
+    var elec;
+    if (state.mode === "time") {
+      var t = timeCalc();
+      elec = t.price;
+      el.timeOut.innerHTML = isFinite(elec)
+        ? "1kWhあたり <b>約" + fmt(elec, 1) + "円</b><br><span class=\"hint\">" +
+          fmt(t.cost, 0) + "円 ÷ " + fmt(t.kwhIn, 1) + "kWh</span>"
+        : "料金・時間・入った電力量を入れてください";
+    } else {
+      elec = num("elec");
+    }
+    var kmk = toKmk(num("eff"), el.effUnit.value);           // km/kWh にそろえる
+    var gas = num("gas");
+    var eq = gas / elec * kmk;                               // km/L
+    if (isFinite(eq) && eq > 0 && elec > 0 && kmk > 0) {
+      el.out.textContent = fmt(eq, 1);
+      el.perkm.textContent = "1kmあたり 約" + fmt(elec / kmk, 1) + "円";
+    } else {
+      el.out.textContent = "–";
+      el.perkm.textContent = "数値を入れてください";
+    }
+    var o = { mode: state.mode, by: state.by };
+    ids.forEach(function (id) { o[id] = el[id].value; });
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (err) {}
+  }
+
+  try {
+    var o = JSON.parse(localStorage.getItem(KEY) || "{}") || {};
+    ids.forEach(function (id) { if (o[id] != null && o[id] !== "") el[id].value = o[id]; });
+    if (o.mode === "time" || o.mode === "kwh") state.mode = o.mode;
+    if (o.by === "soc" || o.by === "kwh") state.by = o.by;
+  } catch (err) {}
+
+  el.modeSeg.addEventListener("click", function (e) {
+    var m = e.target.dataset && e.target.dataset.mode; if (!m) return;
+    state.mode = m; render(); calc();
+  });
+  el.bySeg.addEventListener("click", function (e) {
+    var b = e.target.dataset && e.target.dataset.by; if (!b) return;
+    state.by = b; render(); calc();
+  });
+  document.querySelectorAll("[data-permin]").forEach(function (b) {
+    b.addEventListener("click", function () { el.perMin.value = b.dataset.permin; calc(); });
+  });
+
+  // 単位を切り替えたら、同じ電費のまま数値を変換する
+  var prevUnit = el.effUnit.value;
+  el.effUnit.addEventListener("change", function () {
+    var kmk = toKmk(num("eff"), prevUnit);
+    prevUnit = el.effUnit.value;
+    if (kmk > 0) el.eff.value = fromKmk(kmk, prevUnit);
+    calc();
+  });
+  ids.forEach(function (id) { if (id !== "effUnit") el[id].addEventListener("input", calc); });
+  render();
+  calc();
+})();
+</script>
+</body>
+</html>
